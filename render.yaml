@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mangadex-cbz
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: MAX_CHAPTERS_PER_JOB
+        value: "100"
+      - key: MAX_JOB_MB
+        value: "400"

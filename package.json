@@ -1,0 +1,16 @@
+{
+  "name": "mangadex-cbz-scraper",
+  "version": "1.0.0",
+  "description": "Web UI to list chapters of any MangaDex series and download selected chapters as CBZ files (zip of CBZs or one big CBZ), with data-saver low-quality option. For personal use only.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "archiver": "^6.0.2",
+    "express": "^4.19.2"
+  }
+}
