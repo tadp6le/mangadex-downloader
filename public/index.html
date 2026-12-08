@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MangaDex → CBZ downloader</title>
+<style>
+  :root { --line: #d9d9d9; --ink: #111; --muted: #666; --accent: #ff6740; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink);
+         max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  .row { display: flex; gap: 8px; }
+  input[type="text"] { flex: 1; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  button { padding: 9px 14px; border: 1px solid var(--line); border-radius: 6px; background: #f6f6f6; cursor: pointer; font-size: 14px; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 14px 0 8px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  #status { color: var(--muted); }
+  select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  .list { border: 1px solid var(--line); border-radius: 6px; max-height: 420px; overflow-y: auto; margin-top: 8px; }
+  .list label.item { display: flex; gap: 10px; padding: 7px 10px; border-bottom: 1px solid #eee; font-weight: 400; cursor: pointer; }
+  .list label.item:last-child { border-bottom: 0; }
+  .list .num { color: var(--muted); min-width: 52px; text-align: right; }
+  .list .pages { color: var(--muted); margin-left: auto; font-size: 12px; padding-left: 8px; white-space: nowrap; }
+  .bar { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .msg { margin-top: 8px; }
+  .error { color: #c0392b; }
+  .ok { color: #1a7f37; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 12px; }
+</style>
+</head>
+<body>
+  <h1>MangaDex &rarr; CBZ downloader</h1>
+  <p class="sub">Paste any mangadex.org series URL, pick chapters (or type a range like 23-67), and download. Personal use only.</p>
+
+  <label for="url">MangaDex URL</label>
+  <div class="row">
+    <input id="url" type="text" placeholder="https://mangadex.org/title/af96ad04-08d2-4aff-ba50-6794e06c8404/norigam?order=asc" spellcheck="false">
+    <button id="loadBtn" class="primary">Load chapters</button>
+  </div>
+  <div id="topMsg" class="msg"></div>
+
+  <div id="chapterSection" hidden>
+    <div class="toolbar">
+      <strong id="seriesTitle"></strong>
+      <span id="seriesCount" class="sub"></span>
+      <span class="spacer"></span>
+      <label style="font-weight:400;color:var(--muted);margin:0">Language:</label>
+      <select id="lang"></select>
+    </div>
+    <div class="toolbar">
+      <label style="font-weight:400;color:var(--muted);margin:0">Image quality:</label>
+      <select id="quality">
+        <option value="low" selected>Low (data saver, ~80% smaller)</option>
+        <option value="original">Full quality</option>
+      </select>
+      <button id="allBtn">Select all</button>
+      <button id="noneBtn">Select none</button>
+      <span id="status"></span>
+    </div>
+    <div class="toolbar">
+      <label style="font-weight:400;color:var(--muted);margin:0">Chapters:</label>
+      <input id="rangeInput" type="text" placeholder="e.g. 23-67 or 5, 12, 40-90" spellcheck="false"
+             style="flex:0 1 260px;min-width:180px">
+      <button id="rangeBtn">Select range</button>
+      <label style="font-weight:400;color:var(--muted);margin:0">Output:</label>
+      <select id="mode">
+        <option value="zip" selected>Zip with one .cbz per chapter</option>
+        <option value="single">One big .cbz (all chapters inside)</option>
+      </select>
+    </div>
+    <div id="list" class="list"></div>
+    <div class="toolbar">
+      <button id="dlBtn" class="primary">Download selected</button>
+    </div>
+    <div id="progressBar" class="bar" style="display:none"><div></div></div>
+    <div id="dlMsg" class="msg"></div>
+  </div>
+
+  <p class="note">
+    How it works: this site talks to MangaDex's official public API (api.mangadex.org) to list chapters,
+    then fetches the chapter pages from MangaDex's own image servers and packs each chapter into a .cbz
+    (a zip of the images, readable in any comic reader). "Low" uses MangaDex's built-in data-saver images
+    (~80% smaller, same dimensions). Only mangadex.org URLs are supported.
+    Manga content belongs to its creators &mdash; this tool is for personal, offline reading only.
+  </p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let chapters = [];
+
+function msg(el, text, cls) { el.className = 'msg ' + (cls || ''); el.textContent = text; }
+
+async function loadChapters(lang) {
+  const url = $('url').value.trim();
+  msg($('topMsg'), '');
+  if (!url) { msg($('topMsg'), 'Paste a mangadex.org URL first.', 'error'); return; }
+  $('loadBtn').disabled = true;
+  msg($('topMsg'), 'Loading chapter list…');
+  try {
+    const q = new URLSearchParams({ url });
+    if (lang) q.set('lang', lang);
+    const res = await fetch('/api/chapters?' + q.toString());
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load chapters.');
+    chapters = data.chapters;
+    $('seriesTitle').textContent = data.title;
+    $('seriesCount').textContent = chapters.length + ' chapters';
+    const sel = $('lang');
+    sel.innerHTML = '';
+    for (const l of data.languages) {
+      const opt = document.createElement('option');
+      opt.value = l; opt.textContent = l.toUpperCase();
+      if (l === data.language) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.onchange = () => loadChapters(sel.value);
+    renderList();
+    $('chapterSection').hidden = false;
+    msg($('topMsg'), 'Loaded ' + chapters.length + ' chapters (' + data.language.toUpperCase() + ').', 'ok');
+  } catch (e) {
+    msg($('topMsg'), e.message, 'error');
+  } finally {
+    $('loadBtn').disabled = false;
+  }
+}
+
+function renderList() {
+  const list = $('list');
+  list.innerHTML = '';
+  for (const ch of chapters) {
+    const lab = document.createElement('label');
+    lab.className = 'item';
+    lab.innerHTML = '<input type="checkbox" class="ch" data-id="' + ch.id + '">' +
+      '<span class="num">#' + ch.displayNo + '</span>' +
+      '<span>' + escapeHtml(ch.title || (ch.volume ? 'Vol. ' + ch.volume : 'Chapter')) + '</span>' +
+      '<span class="pages">' + ch.pages + 'p</span>';
+    list.appendChild(lab);
+  }
+  updateStatus();
+  list.addEventListener('change', updateStatus);
+}
+
+function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function selected() {
+  return [...document.querySelectorAll('input.ch:checked')].map((c) => c.dataset.id);
+}
+function updateStatus() { $('status').textContent = selected().length + ' selected'; }
+
+function setAll(state) {
+  document.querySelectorAll('input.ch').forEach((c) => { c.checked = state; });
+  updateStatus();
+}
+
+/** Parse "23-67", "23 and 67" or "5, 12, 40-90" into inclusive display-number ranges.
+ *  and/to join a RANGE only when BOTH sides are bare numbers ("23 and 67" -> 23..67);
+ *  if either side is already a range ("3 and 5-7", "1-3 and 6") they act as a list separator. */
+function parseRangeExpr(expr) {
+  const norm = expr.toLowerCase()
+    .replace(/(?<![\d.-]\s*)(\d+(?:\.\d+)?)\s*(?:and|to)\s*(\d+(?:\.\d+)?)(?!\s*-\s*\d)/g, '$1-$2')
+    .replace(/\band\b|\bto\b/g, ',')
+    .replace(/[\u2013\u2014]/g, '-');
+  const out = new Set();
+  const byNo = new Map(chapters.map((c) => [c.displayNo, c.id]));
+  for (const rawToken of norm.split(',')) {
+    const token = rawToken.trim();
+    if (!token) continue;
+    const parts = token.split('-').map((s) => s.trim()).filter(Boolean);
+    if (!parts.length || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) {
+      throw new Error('Could not understand "' + rawToken.trim() + '". Use numbers and dashes, e.g. 23-67.');
+    }
+    let a = Number(parts[0]);
+    let b = Number(parts[parts.length - 1]);
+    if (a > b) [a, b] = [b, a];
+    for (let n = a; n <= b + 0.0001; n += 1) {
+      const key = Math.round(n * 10) / 10;
+      if (byNo.has(key)) out.add(byNo.get(key));
+    }
+  }
+  return [...out];
+}
+
+function selectRange() {
+  try {
+    const ids = parseRangeExpr($('rangeInput').value);
+    const set = new Set(ids);
+    let added = 0;
+    document.querySelectorAll('input.ch').forEach((c) => {
+      if (set.has(c.dataset.id)) { if (!c.checked) added++; c.checked = true; }
+    });
+    updateStatus();
+    msg($('dlMsg'), 'Range matched ' + set.size + ' chapter(s); ' + added + ' newly selected. Selected in total: ' + selected().length + '.', 'ok');
+  } catch (e) {
+    msg($('dlMsg'), e.message, 'error');
+  }
+}
+
+async function download() {
+  const ids = selected();
+  if (!ids.length) { msg($('dlMsg'), 'Select at least one chapter.', 'error'); return; }
+  if (ids.length > 100) { msg($('dlMsg'), 'Please select at most 100 chapters per job.', 'error'); return; }
+  const byId = new Map(chapters.map((c) => [c.id, c]));
+  const payload = {
+    mangaTitle: $('seriesTitle').textContent,
+    quality: $('quality').value,
+    mode: $('mode').value,
+    chapters: ids.map((id) => { const c = byId.get(id); return { id: c.id, chapterNo: c.chapterNo, title: c.title }; }),
+  };
+
+  $('dlBtn').disabled = true;
+  $('progressBar').style.display = 'block';
+  msg($('dlMsg'), 'Starting job…');
+
+  try {
+    const res = await fetch('/api/download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not start the job.');
+    poll(data.id);
+  } catch (e) {
+    msg($('dlMsg'), e.message, 'error');
+    $('dlBtn').disabled = false;
+    $('progressBar').style.display = 'none';
+  }
+}
+
+function poll(id) {
+  const timer = setInterval(async () => {
+    try {
+      const res = await fetch('/api/progress/' + id);
+      const p = await res.json();
+      if (!res.ok) throw new Error(p.error || 'Job not found.');
+      const pct = p.total ? Math.round((p.current / p.total) * 100) : 0;
+      document.querySelector('.bar > div').style.width = pct + '%';
+      msg($('dlMsg'), p.message || '');
+      if (p.done) {
+        clearInterval(timer);
+        $('dlBtn').disabled = false;
+        if (p.ready) {
+          msg($('dlMsg'), 'Done: ' + p.filename + ' (' + Math.round((p.bytes || 0) / 1048576) + ' MB).', 'ok');
+          const a = document.createElement('a');
+          a.href = '/api/file/' + id;
+          a.download = p.filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else {
+          msg($('dlMsg'), p.error || 'Job failed.', 'error');
+        }
+      }
+    } catch (e) {
+      clearInterval(timer);
+      msg($('dlMsg'), e.message, 'error');
+      $('dlBtn').disabled = false;
+    }
+  }, 1200);
+}
+
+$('loadBtn').addEventListener('click', () => loadChapters());
+$('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadChapters(); });
+$('allBtn').addEventListener('click', () => setAll(true));
+$('noneBtn').addEventListener('click', () => setAll(false));
+$('rangeBtn').addEventListener('click', selectRange);
+$('rangeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') selectRange(); });
+$('dlBtn').addEventListener('click', download);
+</script>
+</body>
+</html>
