@@ -1,0 +1,17 @@
+{
+  "name": "mangadex-cbz-scraper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Download MangaDex chapters as .cbz files (any series URL, range selection like '23 and 67', one-zip or one-big-cbz, low quality via data-saver)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "archiver": "^6.0.2",
+    "express": "^4.19.2"
+  }
+}
