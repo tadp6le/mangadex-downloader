@@ -315,7 +315,7 @@
         }),
       });
       jobId = id; autoDownloaded = false;
-      progressBox.style.display = '';
+      progressBox.style.display = 'block';
       progBar.style.width = '0'; progMsg.textContent = 'Waiting in queue…';
       progWarn.textContent = ''; progErr.textContent = '';
       if (pollTimer) clearInterval(pollTimer);
@@ -330,7 +330,10 @@
     if (!jobId) return;
     try {
       const p = await api('/api/progress/' + jobId);
-      progBar.style.width = p.total ? Math.round((p.current / p.total) * 100) + '%' : '0';
+      // smooth bar: completed chapters + fraction of the page inside the current chapter
+      const pageFrac = p.pageTotal ? Math.min(p.pageCurrent / p.pageTotal, 1) : 0;
+      const frac = p.total ? Math.min((p.current + pageFrac) / p.total, 1) : 0;
+      progBar.style.width = Math.round(frac * 100) + '%';
       progMsg.textContent = p.message;
       progErr.textContent = p.error || '';
       if (p.done) {
