@@ -69,6 +69,8 @@ app.get('/api/progress/:id', (req, res) => {
     stage: job.stage,
     current: job.current,
     total: job.total,
+    pageCurrent: job.pageCurrent || 0,
+    pageTotal: job.pageTotal || 0,
     message: job.message,
     done: job.done,
     error: job.error,
