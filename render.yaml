@@ -1,0 +1,20 @@
+# Render.com Blueprint — deploy with "New > Blueprint" after pushing this
+# folder to a Git repo, or replicate the settings manually.
+services:
+  - type: web
+    name: mangadex-cbz-scraper
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: MAX_CHAPTERS_PER_JOB
+        value: "100"
+      - key: MAX_JOB_MB
+        value: "400"
+      - key: IMAGE_CONCURRENCY
+        value: "4"
+      - key: CHAPTER_CONCURRENCY
+        value: "2"
+    # RENDER_EXTERNAL_URL is set by Render automatically and is used by the
+    # "Keep server online" toggle to self-ping every 10 minutes.
