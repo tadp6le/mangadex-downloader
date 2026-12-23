@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MangaDex → CBZ downloader</title>
+<style>
+  :root { --line:#e2e5ea; --muted:#6b7280; --accent:#0f62d6; --ok:#0a8a4a; --warn:#b45309; --err:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#111827; background:#fff; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:28px 0 8px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input[type=text], select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  input[type=text] { flex:1; min-width:200px; }
+  button { padding:9px 14px; border:1px solid var(--line); border-radius:8px; background:#fff; font:inherit; cursor:pointer; }
+  button:hover { background:#f3f4f6; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.primary:disabled { opacity:.5; cursor:not-allowed; }
+  button.danger { color:var(--err); border-color:#f3c2c2; }
+  label.field { display:block; margin:14px 0 4px; font-size:13px; color:var(--muted); }
+  .card { border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; }
+  .series { display:flex; gap:14px; }
+  .series img { width:88px; height:132px; object-fit:cover; border-radius:6px; background:#f3f4f6; }
+  .series .meta { flex:1; min-width:0; }
+  .series .title { font-weight:650; font-size:17px; }
+  .series .alt { color:var(--muted); font-size:13px; }
+  .chips { margin-top:6px; font-size:12px; color:var(--muted); }
+  .hint { color:var(--muted); font-size:12.5px; margin-top:4px; }
+  .list { border:1px solid var(--line); border-radius:10px; max-height:420px; overflow-y:auto; margin-top:10px; }
+  .ep { display:flex; align-items:baseline; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); }
+  .ep:last-child { border-bottom:0; }
+  .ep input { transform:translateY(1px); }
+  .ep .label { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .ep .meta { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+  .count { color:var(--muted); font-size:13px; margin-left:auto; }
+  /* keep-online switch */
+  .toggle { display:flex; gap:12px; align-items:flex-start; }
+  .switch { position:relative; width:46px; height:26px; flex:0 0 auto; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider { position:absolute; inset:0; background:#d1d5db; border-radius:26px; transition:.2s; cursor:pointer; }
+  .slider:before { content:""; position:absolute; width:20px; height:20px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
+  .switch input:checked + .slider { background:var(--ok); }
+  .switch input:checked + .slider:before { transform:translateX(20px); }
+  .toggle .txt b { font-size:14.5px; }
+  .toggle .txt .hint { margin-top:2px; }
+  .ka-status { font-size:12px; color:var(--muted); margin-top:6px; }
+  /* library */
+  .lib-item { display:flex; gap:10px; align-items:center; padding:9px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .lib-item:last-child { border-bottom:0; }
+  .lib-item .name { flex:1; min-width:180px; overflow-wrap:anywhere; font-weight:550; }
+  .lib-item .info { color:var(--muted); font-size:12px; width:100%; }
+  .lib-item .warn { color:var(--warn); font-size:12px; width:100%; }
+  .lib-item .gone { color:var(--err); font-size:12px; }
+  /* progress */
+  #progressBox { display:none; margin-top:16px; }
+  .bar { height:10px; background:#eef0f3; border-radius:6px; overflow:hidden; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .4s; }
+  #progMsg { font-size:13px; color:var(--muted); margin-top:6px; }
+  #progDone { color:var(--ok); font-weight:600; }
+  #progWarn { color:var(--warn); font-size:13px; margin-top:6px; white-space:pre-wrap; }
+  #progErr { color:var(--err); font-size:13px; margin-top:6px; }
+  .note { background:#f8f9fb; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--muted); margin-top:14px; }
+  .error { color:var(--err); font-size:13.5px; margin-top:10px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MangaDex → CBZ downloader</h1>
+  <div class="sub">Paste any mangadex.org series URL. Chapters are packed into .cbz files — one per chapter inside a zip, or one big .cbz.</div>
+
+  <div class="row">
+    <input type="text" id="urlInput" placeholder="https://mangadex.org/title/af96ad04-…/norigam" spellcheck="false">
+    <button class="primary" id="fetchBtn">Fetch chapters</button>
+  </div>
+  <div id="fetchErr" class="error"></div>
+
+  <div id="seriesCard" class="card series" style="display:none">
+    <img id="cover" alt="">
+    <div class="meta">
+      <div class="title" id="sTitle"></div>
+      <div class="alt" id="sAlt"></div>
+      <div class="chips" id="sChips"></div>
+      <label class="field" style="margin-top:10px">Language</label>
+      <select id="langSelect"></select>
+    </div>
+  </div>
+
+  <div id="options" style="display:none">
+    <label class="field">Image quality</label>
+    <select id="quality">
+      <option value="low" selected>Low — data-saver (much smaller, recommended)</option>
+      <option value="original">Original — full quality</option>
+    </select>
+
+    <label class="field">Output mode</label>
+    <select id="mode">
+      <option value="zip" selected>zip with one .cbz per chapter</option>
+      <option value="single">one big .cbz with all chapters</option>
+    </select>
+
+    <label class="field">Chapter range</label>
+    <div class="row">
+      <input type="text" id="rangeInput" placeholder="e.g. 23 and 67, or 101-160, or 5, 12, 40-42" spellcheck="false">
+      <button id="rangeBtn">Add range</button>
+      <button id="allBtn">Select all</button>
+      <button id="clearBtn">Clear</button>
+    </div>
+    <div class="hint">Ranges include every chapter between the two numbers (inclusive) — decimal chapters like 110.5, 132.1, 132.2 are selected too. You can mix: <code>1-10, 23 and 67, 132.5</code></div>
+  </div>
+
+  <div id="listWrap" style="display:none">
+    <div class="list" id="epList"></div>
+    <div class="toolbar">
+      <button class="primary" id="downloadBtn">Download selected</button>
+      <span class="count" id="selCount">0 selected</span>
+    </div>
+  </div>
+
+  <div id="progressBox">
+    <div class="bar"><div id="progBar"></div></div>
+    <div id="progMsg"></div>
+    <div id="progWarn"></div>
+    <div id="progErr"></div>
+    <div style="margin-top:8px"><button id="cancelBtn">Cancel</button></div>
+  </div>
+
+  <h2>Keep server online</h2>
+  <div class="card toggle">
+    <label class="switch">
+      <input type="checkbox" id="kaToggle">
+      <span class="slider"></span>
+    </label>
+    <div class="txt">
+      <b>Stay online &amp; keep finished downloads</b>
+      <div class="hint">While this is on, the server pings itself every 10 minutes so it won't sleep, and finished zip/cbz files are kept for re-downloading — no re-scraping needed if a download fails. Turn it off to resume normal 30-minute auto-deletion (existing files get a fresh 30-minute window).</div>
+      <div class="ka-status" id="kaStatus"></div>
+    </div>
+  </div>
+
+  <h2>Downloads on the server</h2>
+  <div class="card" id="library">
+    <div class="hint" id="libEmpty">Nothing finished yet.</div>
+    <div id="libList"></div>
+  </div>
+  <div class="note">Files live in the server's temporary storage. While "Stay online" is on they are never auto-deleted; if the server restarts or redeploys anyway (Render wipes temp storage), files are gone and you'd need to scrape again.</div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const urlInput = $('urlInput'), fetchBtn = $('fetchBtn'), fetchErr = $('fetchErr');
+  const seriesCard = $('seriesCard'), options = $('options'), listWrap = $('listWrap');
+  const langSelect = $('langSelect'), quality = $('quality'), mode = $('mode');
+  const rangeInput = $('rangeInput'), epList = $('epList'), selCount = $('selCount');
+  const downloadBtn = $('downloadBtn'), progressBox = $('progressBox');
+  const progBar = $('progBar'), progMsg = $('progMsg'), progWarn = $('progWarn'), progErr = $('progErr');
+  const kaToggle = $('kaToggle'), kaStatus = $('kaStatus');
+  const libList = $('libList'), libEmpty = $('libEmpty');
+
+  let series = null;          // response of /api/chapters
+  let currentList = [];       // episodes of the selected language
+  const checked = new Set();  // episode ids
+  let jobId = null, pollTimer = null, libTimer = null, autoDownloaded = false;
+
+  function fmtBytes(n) {
+    if (!n && n !== 0) return '';
+    if (n > 1024 * 1024) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+  function fmtWhen(ts) {
+    const s = Math.round((Date.now() - ts) / 1000);
+    if (s < 90) return s + 's ago';
+    if (s < 5400) return Math.round(s / 60) + ' min ago';
+    return Math.round(s / 3600) + 'h ago';
+  }
+
+  async function api(url, opts) {
+    const res = await fetch(url, opts);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  }
+
+  /* ---------- chapter row label: "#132 ch.132 - happy days" ---------- */
+  function epLabel(ep) {
+    if (ep.chapter == null) return ep.title ? `Oneshot - ${ep.title}` : 'Oneshot';
+    return `#${ep.chapter} ch.${ep.chapter}${ep.title ? ' - ' + ep.title : ''}`;
+  }
+
+  /* ---------- range parser (decimal aware) ---------- */
+  function parseRangeExpr(expr, list) {
+    const norm = expr.toLowerCase()
+      .replace(/(?<![\d.-]\s*)(\d+(?:\.\d+)?)\s*(?:and|to)\s*(\d+(?:\.\d+)?)(?!\s*-\s*\d)/g, '$1-$2')
+      .replace(/\band\b|\bto\b/g, ',')
+      .replace(/[\u2013\u2014]/g, '-');
+    const groups = norm.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!groups.length) throw new Error('Type a chapter range first.');
+    const NUM = /^\d+(\.\d+)?$/;
+    const nums = [];
+    for (const g of groups) {
+      const parts = g.split('-').map((s) => s.trim()).filter(Boolean);
+      if (!parts.length || parts.some((p) => !NUM.test(p)) || parts.length > 2) {
+        throw new Error(`Could not understand "${g}". Use numbers, dashes and commas, e.g. 23 and 67, 5, 40-42.`);
+      }
+      if (parts.length === 1) {
+        const n = parseFloat(parts[0]);
+        // only select chapters that actually exist (avoids phantom selections)
+        if (list.some((e) => e.num === n)) nums.push(n);
+      } else {
+        const a = parseFloat(parts[0]), b = parseFloat(parts[1]);
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        // numeric compare -> decimal chapters like 110.5 inside 101-160 are included
+        const inRange = list.filter((e) => e.num != null && e.num >= lo && e.num <= hi).map((e) => e.num);
+        if (!inRange.length) throw new Error(`No chapters found for "${g}"`);
+        nums.push(...inRange);
+      }
+    }
+    return [...new Set(nums)].sort((x, y) => x - y);
+  }
+
+  /* ---------- fetch series ---------- */
+  fetchBtn.onclick = async () => {
+    fetchErr.textContent = '';
+    fetchBtn.disabled = true; fetchBtn.textContent = 'Fetching…';
+    try {
+      series = await api('/api/chapters?url=' + encodeURIComponent(urlInput.value.trim()));
+      $('cover').src = series.coverUrl || '';
+      $('cover').style.display = series.coverUrl ? '' : 'none';
+      $('sTitle').textContent = series.title;
+      $('sAlt').textContent = series.altTitle || '';
+      $('sChips').textContent =
+        (series.status || '—') + ' · ' +
+        series.languages.map((l) => `${l.code} (${l.count})`).join(', ');
+
+      langSelect.innerHTML = '';
+      for (const l of series.languages) {
+        const o = document.createElement('option');
+        o.value = l.code; o.textContent = `${l.code} — ${l.count} chapters`;
+        langSelect.appendChild(o);
+      }
+      langSelect.value = series.languages.some((l) => l.code === 'en') ? 'en' : series.languages[0].code;
+
+      seriesCard.style.display = 'flex';
+      options.style.display = '';
+      listWrap.style.display = '';
+      renderList();
+    } catch (err) {
+      fetchErr.textContent = err.message;
+    } finally {
+      fetchBtn.disabled = false; fetchBtn.textContent = 'Fetch chapters';
+    }
+  };
+  urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') fetchBtn.onclick(); });
+
+  /* ---------- chapter list ---------- */
+  function renderList() {
+    currentList = (series.byLanguage[langSelect.value] || []).slice();
+    checked.clear();
+    const html = currentList.map((ep) => {
+      const meta = [ep.group, ep.pages + 'p'].filter(Boolean).join(' · ');
+      return `<div class="ep"><input type="checkbox" data-id="${ep.id}"><div class="label">${epLabel(ep)}</div><div class="meta">${meta}</div></div>`;
+    }).join('');
+    epList.innerHTML = html || '<div class="ep">No chapters for this language.</div>';
+    for (const cb of epList.querySelectorAll('input')) {
+      cb.onchange = () => { cb.checked ? checked.add(cb.dataset.id) : checked.delete(cb.dataset.id); updateCount(); };
+    }
+    updateCount();
+  }
+  langSelect.onchange = renderList;
+
+  function updateCount() { selCount.textContent = checked.size + ' selected'; }
+
+  rangeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addRange(); });
+  $('rangeBtn').onclick = addRange;
+  function addRange() {
+    try {
+      const nums = parseRangeExpr(rangeInput.value, currentList);
+      const byNum = new Map(currentList.map((e) => [e.num, e]));
+      for (const n of nums) {
+        const ep = byNum.get(n);
+        if (ep) checked.add(ep.id);
+      }
+      for (const cb of epList.querySelectorAll('input')) cb.checked = checked.has(cb.dataset.id);
+      updateCount();
+      fetchErr.textContent = '';
+    } catch (err) {
+      fetchErr.textContent = err.message;
+    }
+  }
+  $('allBtn').onclick = () => {
+    for (const ep of currentList) checked.add(ep.id);
+    for (const cb of epList.querySelectorAll('input')) cb.checked = true;
+    updateCount();
+  };
+  $('clearBtn').onclick = () => { checked.clear(); for (const cb of epList.querySelectorAll('input')) cb.checked = false; updateCount(); };
+
+  /* ---------- download ---------- */
+  downloadBtn.onclick = async () => {
+    const eps = currentList.filter((e) => checked.has(e.id));
+    if (!eps.length) { fetchErr.textContent = 'Select at least one chapter.'; return; }
+    fetchErr.textContent = '';
+    try {
+      const { id } = await api('/api/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seriesTitle: series.title,
+          quality: quality.value,
+          mode: mode.value,
+          episodes: eps.map((e) => ({ id: e.id, chapter: e.chapter, title: e.title, group: e.group })),
+        }),
+      });
+      jobId = id; autoDownloaded = false;
+      progressBox.style.display = 'block';
+      progBar.style.width = '0'; progMsg.textContent = 'Waiting in queue…';
+      progWarn.textContent = ''; progErr.textContent = '';
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(poll, 1200);
+      poll();
+    } catch (err) {
+      fetchErr.textContent = err.message;
+    }
+  };
+
+  async function poll() {
+    if (!jobId) return;
+    try {
+      const p = await api('/api/progress/' + jobId);
+      // smooth bar: completed chapters + fraction of the page inside the current chapter
+      const pageFrac = p.pageTotal ? Math.min(p.pageCurrent / p.pageTotal, 1) : 0;
+      const frac = p.total ? Math.min((p.current + pageFrac) / p.total, 1) : 0;
+      progBar.style.width = Math.round(frac * 100) + '%';
+      progMsg.textContent = p.message;
+      progErr.textContent = p.error || '';
+      if (p.done) {
+        clearInterval(pollTimer); pollTimer = null;
+        progBar.style.width = p.ready ? '100%' : progBar.style.width;
+        progWarn.textContent = p.warning || '';
+        if (p.ready && !autoDownloaded) {
+          autoDownloaded = true;
+          const a = document.createElement('a');
+          a.href = '/api/file/' + jobId;
+          a.download = p.filename || '';
+          document.body.appendChild(a); a.click(); a.remove();
+          progMsg.innerHTML = `<span id="progDone">Ready — download started.</span> ` + p.message;
+        }
+        refreshLibrary();
+      }
+    } catch (err) {
+      progErr.textContent = err.message;
+    }
+  }
+  $('cancelBtn').onclick = async () => {
+    if (!jobId) return;
+    await fetch('/api/progress/' + jobId, { method: 'DELETE' });
+    clearInterval(pollTimer); pollTimer = null;
+    progMsg.textContent = 'Cancelled.';
+  };
+
+  /* ---------- keep-online toggle ---------- */
+  kaToggle.onchange = async () => {
+    try {
+      const s = await api('/api/keepalive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: kaToggle.checked }),
+      });
+      renderKaStatus(s);
+      refreshLibrary();
+    } catch (err) {
+      kaStatus.textContent = 'Failed to toggle: ' + err.message;
+      kaToggle.checked = !kaToggle.checked;
+    }
+  };
+  function renderKaStatus(s) {
+    if (!s) return;
+    kaToggle.checked = s.enabled;
+    const ping = s.lastPingAt ? `last ping ${fmtWhen(s.lastPingAt)}: ${s.lastPingStatus}` : 'no ping yet';
+    kaStatus.textContent = s.enabled
+      ? (s.canPing ? `ON — self-ping every 10 min (${ping})` : `ON — file keeping active (no external URL, pinging skipped): ${ping}`)
+      : `OFF — finished files auto-delete 30 min after completion.`;
+  }
+  api('/api/keepalive').then(renderKaStatus).catch(() => {});
+
+  /* ---------- library ---------- */
+  async function refreshLibrary() {
+    try {
+      const { items, keepalive } = await api('/api/library');
+      renderKaStatus(keepalive);
+      libEmpty.style.display = items.length ? 'none' : '';
+      libList.innerHTML = items.map((it) => {
+        const when = it.finishedAt ? fmtWhen(it.finishedAt) : '';
+        const size = fmtBytes(it.bytes);
+        const keepNote = it.keptForever
+          ? 'kept while "Stay online" is on'
+          : (it.deletableAfter ? `auto-deletes ${fmtWhen(it.deletableAfter)}` : '');
+        const dl = it.available
+          ? `<a href="/api/file/${it.id}" download><button>Download again</button></a>`
+          : `<span class="gone">file no longer on server — scrape again</span>`;
+        return `<div class="lib-item">
+          <div class="name">${it.filename || '(unnamed)'}</div>
+          <div>${size}</div>
+          <div class="info">${it.chapterCount} chapter(s) · finished ${when}${keepNote ? ' · ' + keepNote : ''}</div>
+          ${it.warning ? `<div class="warn">⚠ ${it.warning}</div>` : ''}
+          ${dl}
+          <button class="danger" data-del="${it.id}">Delete</button>
+        </div>`;
+      }).join('');
+      for (const btn of libList.querySelectorAll('[data-del]')) {
+        btn.onclick = async () => {
+          await fetch('/api/library/' + btn.dataset.del, { method: 'DELETE' });
+          refreshLibrary();
+        };
+      }
+    } catch {}
+  }
+  refreshLibrary();
+  libTimer = setInterval(refreshLibrary, 3000);
+})();
+</script>
+</body>
+</html>
